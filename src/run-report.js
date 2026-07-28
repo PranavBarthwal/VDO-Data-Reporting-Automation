@@ -3,116 +3,110 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
-const { config } = require("./config");
+const { createPartnerRuntimeConfig } = require("./config");
 const { Logger } = require("./logger");
 const {
   createBrowserLaunchOptions,
   describeBrowserLaunchOptions,
-  prepareDashboardPage,
 } = require("./browser-session");
 const {
-  clickGenerateReport,
-  clickMatchedLocator,
-  clickFirstVisible,
-  findVisibleLocator,
-  isAuthenticationRequired,
-  statsCandidates,
-  unifiedReportingCandidates,
-  generateReportCandidates,
-  saveExportCandidates,
-  exportExcelCandidates,
-} = require("./browser-helpers");
+  buildOutputPath,
+  handoffToFunnel,
+  validateReportFile,
+} = require("./report-files");
+const { getPartner, listPartnerIds } = require("./partners");
 
 function createRunId() {
   return new Date().toISOString().replace(/[:.]/g, "-");
 }
 
-function safeFilename(value) {
-  return value.replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_");
-}
+function parseArguments(argv) {
+  let partnerId = process.env.PARTNER || "vdo";
+  let listPartners = false;
 
-function validateExcelFile(filePath) {
-  const stats = fs.statSync(filePath);
-  if (stats.size === 0) throw new Error("Downloaded file is empty.");
-
-  const handle = fs.openSync(filePath, "r");
-  const header = Buffer.alloc(8);
-  fs.readSync(handle, header, 0, header.length, 0);
-  fs.closeSync(handle);
-
-  const isZipBasedExcel = header[0] === 0x50 && header[1] === 0x4b;
-  const isLegacyExcel =
-    header[0] === 0xd0 &&
-    header[1] === 0xcf &&
-    header[2] === 0x11 &&
-    header[3] === 0xe0;
-
-  if (!isZipBasedExcel && !isLegacyExcel) {
-    throw new Error(
-      "The downloaded file does not have a valid XLSX/XLS signature. It may be an HTML error or login page.",
-    );
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === "--list-partners") {
+      listPartners = true;
+    } else if (argument === "--partner") {
+      partnerId = argv[index + 1];
+      index += 1;
+    } else if (argument.startsWith("--partner=")) {
+      partnerId = argument.slice("--partner=".length);
+    }
   }
 
-  return stats.size;
-}
-
-function handoffToFunnel(sourceFile, logger) {
-  if (!config.funnelInboxDir) {
-    logger.info(
-      "STEP-10",
-      "Funnel handoff skipped because FUNNEL_INBOX_DIR is not configured.",
-    );
-    return null;
+  if (!partnerId) {
+    throw new Error("--partner requires a partner id.");
   }
 
-  fs.mkdirSync(config.funnelInboxDir, { recursive: true });
-  const finalPath = path.join(
-    config.funnelInboxDir,
-    path.basename(sourceFile),
-  );
-  const partialPath = `${finalPath}.partial`;
+  return {
+    partnerId: String(partnerId).trim().toLowerCase(),
+    listPartners,
+  };
+}
 
-  logger.info("STEP-10", "Copying the validated report to the funnel inbox.", {
-    destination: finalPath,
+function attachPageDiagnostics(page, logger) {
+  page.on("pageerror", (error) => {
+    logger.error("BROWSER", "Uncaught browser page error.", {
+      error: error.message,
+      currentUrl: page.url(),
+    });
   });
-  fs.copyFileSync(sourceFile, partialPath);
-  fs.renameSync(partialPath, finalPath);
-  logger.info("STEP-10", "Funnel handoff completed atomically.", {
-    destination: finalPath,
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    logger.warn("BROWSER", "Browser console error.", {
+      message: message.text(),
+      currentUrl: page.url(),
+    });
   });
-  return finalPath;
 }
 
 async function main() {
+  const argumentsResult = parseArguments(process.argv.slice(2));
+  if (argumentsResult.listPartners) {
+    console.log(listPartnerIds().join("\n"));
+    return;
+  }
+
+  const partner = getPartner(argumentsResult.partnerId);
+  const runtime = createPartnerRuntimeConfig(partner);
   const runId = createRunId();
-  const logger = new Logger(config.logDir, runId);
+  const logger = new Logger(
+    runtime.logDir,
+    runId,
+    partner.defaults.logPrefix,
+  );
   let context;
   let page;
   let tracingStarted = false;
 
-  fs.mkdirSync(config.profileDir, { recursive: true });
-  fs.mkdirSync(config.downloadDir, { recursive: true });
+  fs.mkdirSync(runtime.profileDir, { recursive: true });
+  fs.mkdirSync(runtime.downloadDir, { recursive: true });
 
   try {
-    logger.info("STEP-01", "Starting VDO.AI report automation.", {
-      headless: config.headless,
-      dashboardUrl: config.dashboardUrl,
-      downloadDir: config.downloadDir,
+    logger.info("RUN-01", "Starting partner report automation.", {
+      partnerId: partner.id,
+      partnerName: partner.displayName,
+      headless: runtime.headless,
+      startUrl: runtime.startUrl,
+      profileDir: runtime.profileDir,
+      downloadDir: runtime.downloadDir,
     });
 
     const browserOptions = createBrowserLaunchOptions({
-      headless: config.headless,
+      headless: runtime.headless,
     });
     logger.info(
-      "STEP-02",
-      "Launching Chromium with the saved VDO.AI profile.",
+      "RUN-02",
+      "Launching Chromium with the partner browser profile.",
       {
         browserLaunchConfiguration:
           describeBrowserLaunchOptions(browserOptions),
       },
     );
     context = await chromium.launchPersistentContext(
-      config.profileDir,
+      runtime.profileDir,
       browserOptions,
     );
     await context.tracing.start({
@@ -121,185 +115,59 @@ async function main() {
       sources: true,
     });
     tracingStarted = true;
+
     page = context.pages()[0] || (await context.newPage());
-    page.setDefaultTimeout(config.stepTimeoutMs);
-
-    logger.info("STEP-03", "Opening the VDO.AI dashboard.");
-    await page.goto(config.dashboardUrl, {
-      waitUntil: "domcontentloaded",
-      timeout: config.stepTimeoutMs,
+    page.setDefaultTimeout(runtime.stepTimeoutMs);
+    attachPageDiagnostics(page, logger);
+    context.on("page", (newPage) => {
+      attachPageDiagnostics(newPage, logger);
     });
-    await prepareDashboardPage({
+
+    const result = await partner.run({
       page,
+      context,
+      runtime,
       logger,
-      step: "STEP-03",
-      timeoutMs: config.stepTimeoutMs,
-      screenshotPath: path.join(
-        config.logDir,
-        `dashboard-loaded-${runId}.png`,
-      ),
+      runId,
     });
-
-    if (await isAuthenticationRequired(page)) {
+    page = result.page || page;
+    const download = result.download;
+    if (!download) {
       throw new Error(
-        "VDO.AI authentication is required or has expired. Run npm.cmd run setup-auth and then retry.",
+        `${partner.displayName} workflow did not return a browser download.`,
       );
     }
 
-    logger.info("STEP-04", "Opening Stats and Unified Reporting.");
-    let unifiedMatch;
-    try {
-      unifiedMatch = await findVisibleLocator(
-        unifiedReportingCandidates(page),
-        2_000,
-        "Unified Reporting sidebar item",
-        logger,
-        "STEP-04",
-      );
-      logger.info(
-        "STEP-04",
-        "Stats is already expanded; Unified Reporting is visible.",
-        { selector: unifiedMatch.label },
-      );
-    } catch {
-      await clickFirstVisible({
-        candidates: statsCandidates(page),
-        timeoutMs: config.stepTimeoutMs,
-        description: "Stats sidebar item",
-        logger,
-        step: "STEP-04",
-      });
-      unifiedMatch = await findVisibleLocator(
-        unifiedReportingCandidates(page),
-        config.stepTimeoutMs,
-        "Unified Reporting sidebar item",
-        logger,
-        "STEP-04",
-      );
-    }
-
-    const alreadyOnUnifiedReporting =
-      /reporting\.php.*(?:u?type)=unified/i.test(page.url());
-    if (alreadyOnUnifiedReporting) {
-      logger.info(
-        "STEP-04",
-        "Unified Reporting is already loaded; skipping a redundant sidebar click.",
-        {
-          currentUrl: page.url(),
-          selector: unifiedMatch.label,
-        },
-      );
-    } else {
-      const unifiedNavigation = page
-        .waitForURL(/reporting\.php.*(?:u?type)=unified/i, {
-          timeout: config.stepTimeoutMs,
-        })
-        .catch(() => null);
-      await clickMatchedLocator({
-        match: unifiedMatch,
-        timeoutMs: config.stepTimeoutMs,
-        description: "Unified Reporting sidebar item",
-        logger,
-        step: "STEP-04",
-      });
-      await unifiedNavigation;
-      await page
-        .waitForLoadState("networkidle", {
-          timeout: Math.min(config.stepTimeoutMs, 15_000),
-        })
-        .catch(() => null);
-      logger.info("STEP-04", "Unified Reporting opened.", {
-        currentUrl: page.url(),
-        selector: unifiedMatch.label,
-      });
-    }
-
-    await clickGenerateReport({
-      candidates: generateReportCandidates(page),
-      timeoutMs: config.stepTimeoutMs,
-      logger,
-      step: "STEP-05",
-    });
-    logger.info(
-      "STEP-05",
-      "Generate Report handler invoked; waiting for Save & Export as confirmation.",
-      { timeoutMs: config.reportTimeoutMs },
-    );
-
-    const saveExport = await findVisibleLocator(
-      saveExportCandidates(page),
-      config.reportTimeoutMs,
-      "Save & Export button",
-      logger,
-      "STEP-06",
-    );
-    logger.info("STEP-06", "Generated report is ready.", {
-      selector: saveExport.label,
-    });
-    await clickMatchedLocator({
-      match: saveExport,
-      timeoutMs: config.stepTimeoutMs,
-      description: "Save & Export button",
-      logger,
-      step: "STEP-06",
-    });
-
-    const excelExport = await findVisibleLocator(
-      exportExcelCandidates(page),
-      config.stepTimeoutMs,
-      "Export as Excel option",
-      logger,
-      "STEP-07",
-    );
-    logger.info("STEP-07", "Export as Excel option is visible.", {
-      selector: excelExport.label,
-    });
-
-    const downloadPromise = page.waitForEvent("download", {
-      timeout: config.downloadTimeoutMs,
-    });
-    await clickMatchedLocator({
-      match: excelExport,
-      timeoutMs: config.stepTimeoutMs,
-      description: "Export as Excel option",
-      logger,
-      step: "STEP-07",
-    });
-    logger.info(
-      "STEP-07",
-      "Clicked Export as Excel; waiting for the download.",
-      { timeoutMs: config.downloadTimeoutMs },
-    );
-
-    const download = await downloadPromise;
     const downloadFailure = await download.failure();
     if (downloadFailure) {
       throw new Error(`Browser download failed: ${downloadFailure}`);
     }
 
-    const suggestedName = safeFilename(download.suggestedFilename());
-    const extension = path.extname(suggestedName).toLowerCase();
-    const outputExtension =
-      extension === ".xlsx" || extension === ".xls" ? extension : ".xlsx";
-    const baseName = path.basename(suggestedName, extension || undefined);
-    const outputName = `${safeFilename(baseName)}-${runId}${outputExtension}`;
-    const outputPath = path.join(config.downloadDir, outputName);
-
-    logger.info("STEP-08", "Saving the Excel export to the local system.", {
+    const { suggestedName, outputPath } = buildOutputPath({
+      downloadDir: runtime.downloadDir,
+      suggestedFilename: download.suggestedFilename(),
+      runId,
+      fallbackExtension: partner.defaults.fallbackExtension,
+    });
+    logger.info("FILE-01", "Saving the partner report locally.", {
       suggestedName,
       outputPath,
     });
     await download.saveAs(outputPath);
-    logger.info("STEP-08", "Excel export saved.", { outputPath });
+    logger.info("FILE-01", "Partner report saved.", { outputPath });
 
-    logger.info("STEP-09", "Validating the downloaded Excel file.");
-    const fileSizeBytes = validateExcelFile(outputPath);
-    logger.info("STEP-09", "Excel validation passed.", {
+    logger.info("FILE-02", "Validating the downloaded report.");
+    const validation = validateReportFile(outputPath);
+    logger.info("FILE-02", "Downloaded report validation passed.", {
       outputPath,
-      fileSizeBytes,
+      ...validation,
     });
 
-    const funnelPath = handoffToFunnel(outputPath, logger);
+    const funnelPath = handoffToFunnel(
+      outputPath,
+      runtime.funnelInboxDir,
+      logger,
+    );
 
     if (tracingStarted) {
       await context.tracing.stop();
@@ -308,24 +176,39 @@ async function main() {
     await context.close();
     context = null;
 
-    logger.info("COMPLETE", "VDO.AI report automation completed successfully.", {
-      outputPath,
-      funnelPath,
-      logFile: logger.logFile,
-    });
+    logger.info(
+      "COMPLETE",
+      "Partner report automation completed successfully.",
+      {
+        partnerId: partner.id,
+        partnerName: partner.displayName,
+        outputPath,
+        funnelPath,
+        logFile: logger.logFile,
+      },
+    );
   } catch (error) {
-    logger.error("FAILED", "VDO.AI report automation failed.", {
+    const activePage = context
+      ? context.pages().findLast((candidate) => !candidate.isClosed()) || page
+      : page;
+    const failureBaseName =
+      partner.id === "vdo"
+        ? `failure-${runId}`
+        : `failure-${partner.id}-${runId}`;
+    logger.error("FAILED", "Partner report automation failed.", {
+      partnerId: partner.id,
+      partnerName: partner.displayName,
       error: error.message,
       stack: error.stack,
-      currentUrl: page ? page.url() : null,
+      currentUrl: activePage ? activePage.url() : null,
     });
 
-    if (page) {
+    if (activePage) {
       const screenshotPath = path.join(
-        config.logDir,
-        `failure-${runId}.png`,
+        runtime.logDir,
+        `${failureBaseName}.png`,
       );
-      await page
+      await activePage
         .screenshot({ path: screenshotPath, fullPage: true })
         .then(() =>
           logger.info("FAILED", "Failure screenshot saved.", {
@@ -340,7 +223,10 @@ async function main() {
     }
 
     if (context && tracingStarted) {
-      const tracePath = path.join(config.logDir, `failure-${runId}.zip`);
+      const tracePath = path.join(
+        runtime.logDir,
+        `${failureBaseName}.zip`,
+      );
       await context.tracing
         .stop({ path: tracePath })
         .then(() =>

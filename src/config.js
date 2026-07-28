@@ -51,6 +51,10 @@ function resolveProjectPath(value, fallback) {
     : path.resolve(projectRoot, configured);
 }
 
+function partnerEnvKey(partnerId, suffix) {
+  return `${partnerId.replace(/[^a-z0-9]/gi, "_").toUpperCase()}_${suffix}`;
+}
+
 loadEnvFile();
 
 const config = {
@@ -86,4 +90,47 @@ const config = {
     : null,
 };
 
-module.exports = { config };
+function createPartnerRuntimeConfig(partner) {
+  const prefix = partner.id.replace(/[^a-z0-9]/gi, "_").toUpperCase();
+  const defaults = partner.defaults;
+  const isVdo = partner.id === "vdo";
+
+  const legacyProfileDir = isVdo ? process.env.PROFILE_DIR : undefined;
+  const legacyDownloadDir = isVdo ? process.env.DOWNLOAD_DIR : undefined;
+  const legacyStartUrl = isVdo ? process.env.DASHBOARD_URL : undefined;
+  const partnerFunnelInbox =
+    process.env[partnerEnvKey(partner.id, "FUNNEL_INBOX_DIR")];
+
+  return {
+    ...config,
+    partnerId: partner.id,
+    partnerName: partner.displayName,
+    startUrl:
+      process.env[partnerEnvKey(partner.id, "START_URL")] ||
+      legacyStartUrl ||
+      defaults.startUrl,
+    profileDir: resolveProjectPath(
+      process.env[partnerEnvKey(partner.id, "PROFILE_DIR")] ||
+        legacyProfileDir,
+      defaults.profileDir,
+    ),
+    downloadDir: resolveProjectPath(
+      process.env[partnerEnvKey(partner.id, "DOWNLOAD_DIR")] ||
+        legacyDownloadDir,
+      defaults.downloadDir,
+    ),
+    funnelInboxDir: partnerFunnelInbox
+      ? resolveProjectPath(partnerFunnelInbox)
+      : config.funnelInboxDir,
+    credentials: {
+      username: process.env[`${prefix}_USERNAME`] || null,
+      password: process.env[`${prefix}_PASSWORD`] || null,
+    },
+  };
+}
+
+module.exports = {
+  config,
+  createPartnerRuntimeConfig,
+  partnerEnvKey,
+};

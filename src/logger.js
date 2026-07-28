@@ -4,10 +4,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 class Logger {
-  constructor(logDir, runId) {
+  constructor(logDir, runId, logPrefix = "vdo-report") {
     fs.mkdirSync(logDir, { recursive: true });
     this.runId = runId;
-    this.logFile = path.join(logDir, `vdo-report-${runId}.log`);
+    this.logFile = path.join(logDir, `${logPrefix}-${runId}.log`);
   }
 
   write(level, step, message, details = {}) {

@@ -1,270 +1,338 @@
-# VDO.AI Unified Reporting Automation
+# Modular Partner Report Automation
 
-This Playwright automation performs the following sequence:
+This Playwright project downloads and validates reports from partner
+dashboards through independently extensible workflow modules.
 
-1. Opens `https://dash.vdo.ai/`.
-2. Opens **Stats → Unified Reporting**.
-3. Clicks **Generate Report**.
-4. Waits for the report and clicks **Save & Export**.
-5. Clicks **Export as Excel**.
-6. Saves and validates the Excel file locally.
-7. Optionally copies it atomically to a reporting-funnel inbox.
+## Supported partners
 
-Every step is written to the terminal and to a JSON-lines log file under
-`logs/`. If a run fails, the project also saves a full-page screenshot and a
-Playwright trace under `logs/`.
+| Partner | Workflow | Output |
+|---|---|---|
+| `vdo` | Unified Reporting → Generate Report → Save & Export → Export as Excel | XLS/XLSX |
+| `highr` | Login/SSO → Analytics Connect → Month To Date → Sites → Excel icon | CSV |
 
-## Important assumptions
+The shared runner provides:
 
-- The report filters, dimensions, metrics and duration are already configured
-  in Unified Reporting before **Generate Report** is clicked.
-- The project does not store a username or password. It uses a dedicated,
-  persistent Chromium profile created during the one-time login setup.
-- If VDO.AI expires the session or requests MFA again, rerun
-  `npm.cmd run setup-auth` on Windows.
-- The local computer must be powered on and awake when the scheduled task runs.
+- Headed or headless Chromium configuration
+- A separate persistent browser profile for each partner
+- Structured JSON-lines logs
+- Dashboard readiness checks, zoom reset, dimensions, and screenshots
+- Playwright tracing and failure screenshots
+- Timestamped download filenames
+- XLS, XLSX, CSV, and TSV validation
+- Optional atomic reporting-funnel handoff
 
 ## Windows setup
 
-### 1. Install Node.js
+### 1. Install dependencies
 
-Install Node.js 20 LTS or newer from:
-
-https://nodejs.org/
-
-Open PowerShell and verify:
+Install Node.js 20 or newer, then run:
 
 ```powershell
-node --version
-npm --version
+npm.cmd install
+npx.cmd playwright install chromium
 ```
 
-### 2. Open this project
+### 2. Create local configuration
 
-Extract the project ZIP, then open PowerShell inside the extracted
-`vdo-unified-report-automation` folder.
-
-### 3. Install the project
-
-```powershell
-npm install
-npx playwright install chromium
-```
-
-### 4. Complete the one-time login
-
-```powershell
-npm.cmd run setup-auth
-```
-
-A visible, maximized Chromium window will open. It uses the actual browser
-window size (`viewport: null`), and you can resize or maximize it manually:
-
-1. Complete the VDO.AI login manually.
-2. Wait until the dashboard is fully visible.
-3. Return to PowerShell.
-4. Press Enter.
-
-The session is stored only in `.auth/vdo-profile` on this machine. Never share
-that folder or commit it to Git.
-
-### 5. Test the automation
-
-```powershell
-npm.cmd run run
-```
-
-The Excel report should appear in:
-
-```text
-downloads\raw\
-```
-
-Logs should appear in:
-
-```text
-logs\
-```
-
-### 6. Troubleshoot with a visible browser
-
-Copy `.env.example` to `.env`:
+Copy the example:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Change:
+The `.env` file is ignored by Git. Keep all real credentials only in that
+file.
+
+### 3. Configure browser visibility
 
 ```text
 HEADLESS=false
 ```
 
-Run again:
+- `HEADLESS=false` opens a visible, maximized, manually resizable Chromium
+  window using `--start-maximized` and `viewport: null`.
+- `HEADLESS=true` runs invisibly with a fixed `1920×1080` viewport.
 
-```powershell
-npm.cmd run run
-```
+## VDO.AI
 
-You will be able to watch each dashboard action in a visible, maximized
-Chromium window. The browser remains manually resizable.
+### One-time or renewed authentication
 
-With `HEADLESS=true`, Chromium runs invisibly with a fixed Playwright viewport
-of `1920×1080`.
-
-### 7. Connect the reporting funnel
-
-In `.env`, configure the folder watched by your reporting funnel:
+For automatic recovery when the saved VDO session expires, configure:
 
 ```text
-FUNNEL_INBOX_DIR=C:\reporting-funnel\inbox
+VDO_USERNAME=your-vdo-username
+VDO_PASSWORD=your-vdo-password
 ```
 
-After the Excel file passes validation, the automation copies it to that
-directory using a `.partial` temporary file and then renames it atomically.
-This prevents the funnel from reading an incomplete file.
+The VDO workflow first tries the saved profile. If it reaches the login page,
+it uses these credentials and continues automatically. Credentials are never
+written to logs.
 
-### 8. Schedule it daily on Windows
-
-First run `run-daily.bat` manually and verify that it succeeds.
-
-Open **Task Scheduler**:
-
-1. Select **Create Task**.
-2. Name it `VDO Unified Report Download`.
-3. Under **Triggers**, add a daily time after the report data is available.
-4. Under **Actions**, choose **Start a program**.
-5. Set **Program/script** to the full path of `run-daily.bat`.
-6. Set **Start in** to the full project-folder path.
-7. Under **Conditions**, disable the option that prevents execution on battery
-   power if appropriate for this machine.
-8. Under **Settings**, enable retry after failure and prevent overlapping runs.
-
-Use the same Windows account that completed `npm.cmd run setup-auth`, because
-that account owns the saved browser profile.
-
-## Linux setup
-
-Install:
-
-```bash
-npm install
-npx playwright install --with-deps chromium
-chmod +x run-daily.sh
-```
-
-Complete login on a machine with a visible browser:
-
-```bash
-npm run setup-auth
-```
-
-Test:
-
-```bash
-npm run run
-```
-
-Example cron entry for 08:00 every day:
-
-```cron
-0 8 * * * /absolute/path/vdo-unified-report-automation/run-daily.sh
-```
-
-## Configuration
-
-Copy `.env.example` to `.env` and override only what is required.
-
-| Setting | Default | Purpose |
-|---|---:|---|
-| `DASHBOARD_URL` | `https://dash.vdo.ai/` | Initial dashboard URL |
-| `HEADLESS` | `true` | Runs Chromium in the background |
-| `STEP_TIMEOUT_MS` | `30000` | Ordinary navigation/click timeout |
-| `REPORT_TIMEOUT_MS` | `600000` | Wait for report generation |
-| `DOWNLOAD_TIMEOUT_MS` | `600000` | Wait for Excel download |
-| `PROFILE_DIR` | `.auth/vdo-profile` | Dedicated saved login profile |
-| `DOWNLOAD_DIR` | `downloads/raw` | Local validated download directory |
-| `LOG_DIR` | `logs` | Logs, screenshots and traces |
-| `FUNNEL_INBOX_DIR` | Empty | Optional reporting-funnel inbox |
-
-Browser sizing is selected automatically:
-
-- `HEADLESS=false`: visible maximized Chromium, `--start-maximized`, and
-  `viewport: null`.
-- `HEADLESS=true`: invisible Chromium with a fixed `1920×1080` viewport and no
-  maximize argument.
-
-## Logs and failure evidence
-
-Normal log:
-
-```text
-logs\vdo-report-<run-id>.log
-```
-
-Dashboard verification screenshot:
-
-```text
-logs\dashboard-loaded-<run-id>.png
-```
-
-Failure files:
-
-```text
-logs\failure-<run-id>.png
-logs\failure-<run-id>.zip
-```
-
-Open a failure trace with:
-
-```powershell
-npx playwright show-trace logs\failure-<run-id>.zip
-```
-
-The logs contain:
-
-- Browser startup
-- Dashboard navigation
-- Authentication check
-- Stats and Unified Reporting navigation
-- Generate Report click
-- Report-ready detection
-- Save & Export click
-- Export as Excel click
-- Download path
-- Excel signature and file-size validation
-- Funnel handoff
-- Complete errors and diagnostic artifact paths
-
-## Common failures
-
-### Authentication required
-
-Run:
+If credentials are not configured, or VDO requests MFA/a one-time code, use
+the manual setup:
 
 ```powershell
 npm.cmd run setup-auth
 ```
 
-Then rerun the automation.
+Complete the login in the visible browser and press Enter in PowerShell after
+the dashboard is loaded. The session is stored in:
 
-### Button not found
+```text
+.auth\vdo-profile
+```
 
-Set `HEADLESS=false` and rerun. The dashboard wording or HTML may have changed.
-Review the failure screenshot and trace. Selectors are centralized in
-`src/browser-helpers.js`.
+Run VDO:
 
-### Report takes longer than ten minutes
+```powershell
+npm.cmd run run:vdo
+```
 
-Increase these values in `.env`:
+The validated workbook is saved under:
+
+```text
+downloads\raw
+```
+
+The VDO workflow assumes its report filters, dimensions, metrics, and duration
+are already configured in Unified Reporting.
+
+## Highr Analytics
+
+Add credentials to `.env`:
+
+```text
+HIGHR_USERNAME=your-highr-username
+HIGHR_PASSWORD=your-highr-password
+```
+
+Run Highr:
+
+```powershell
+npm.cmd run run:highr
+```
+
+The workflow:
+
+1. Opens `https://analytics.highr.ai/login`.
+2. Logs in through the Highr Products login when required.
+3. Finds Analytics under Active Products and clicks **Connect**.
+4. Opens `https://analytics.highr.ai/dashboard`.
+5. Selects **Month To Date**.
+6. Changes the table dimension from **Date** to **Sites**.
+7. Clicks the Excel icon.
+8. Saves and validates the downloaded CSV.
+
+Highr uses its own saved browser profile:
+
+```text
+.auth\highr-profile
+```
+
+Validated Highr exports are saved under:
+
+```text
+downloads\highr\raw
+```
+
+Although the dashboard control is shown as Excel, Highr currently downloads
+`My_Report.csv`.
+
+## Generic partner commands
+
+The default remains VDO for backward compatibility:
+
+```powershell
+npm.cmd run run
+```
+
+Run a partner through the generic CLI:
+
+```powershell
+npm.cmd run run -- --partner highr
+```
+
+List installed partner modules:
+
+```powershell
+npm.cmd run partners
+```
+
+## Adding another partner
+
+Partner modules under `src/partners/` are auto-discovered. Adding a partner
+does not require editing the shared runner or registry.
+
+Create `src/partners/example.js`:
+
+```javascript
+"use strict";
+
+module.exports = {
+  id: "example",
+  displayName: "Example Analytics",
+  defaults: {
+    startUrl: "https://example.com/login",
+    profileDir: ".auth/example-profile",
+    downloadDir: "downloads/example/raw",
+    logPrefix: "example-report",
+    fallbackExtension: ".xlsx",
+  },
+
+  async run({ page, context, runtime, logger, runId }) {
+    // Partner-specific login, filtering, and export steps.
+    // Use runtime.stepTimeoutMs and runtime.downloadTimeoutMs.
+
+    const downloadPromise = page.waitForEvent("download", {
+      timeout: runtime.downloadTimeoutMs,
+    });
+
+    // Click the partner's export control here.
+
+    return {
+      page,
+      download: await downloadPromise,
+    };
+  },
+};
+```
+
+The shared runner automatically supplies the browser context, page, runtime
+configuration, logger, run ID, download saving, validation, funnel handoff,
+tracing, screenshots, and cleanup.
+
+The new partner can then run immediately:
+
+```powershell
+npm.cmd run run -- --partner example
+```
+
+Partner environment variables use the uppercase partner ID:
+
+```text
+EXAMPLE_START_URL=https://example.com/login
+EXAMPLE_PROFILE_DIR=.auth/example-profile
+EXAMPLE_DOWNLOAD_DIR=downloads/example/raw
+EXAMPLE_USERNAME=...
+EXAMPLE_PASSWORD=...
+EXAMPLE_FUNNEL_INBOX_DIR=C:\reporting-funnel\example-inbox
+```
+
+## Configuration
+
+| Setting | Default | Purpose |
+|---|---:|---|
+| `PARTNER` | `vdo` | Default partner used by `npm.cmd run run` |
+| `HEADLESS` | `true` | Browser visibility and viewport policy |
+| `STEP_TIMEOUT_MS` | `30000` | Ordinary navigation and interaction timeout |
+| `REPORT_TIMEOUT_MS` | `600000` | Long report-generation timeout |
+| `DOWNLOAD_TIMEOUT_MS` | `600000` | Browser download timeout |
+| `LOG_DIR` | `logs` | Logs, screenshots, and traces |
+| `FUNNEL_INBOX_DIR` | Empty | Shared fallback reporting-funnel inbox |
+| `PROFILE_DIR` | `.auth/vdo-profile` | Legacy VDO profile override |
+| `DOWNLOAD_DIR` | `downloads/raw` | Legacy VDO download override |
+| `DASHBOARD_URL` | `https://dash.vdo.ai/` | Legacy VDO URL override |
+| `VDO_USERNAME` | Empty | VDO automatic-login username |
+| `VDO_PASSWORD` | Empty | VDO automatic-login password |
+| `HIGHR_USERNAME` | Empty | Highr automatic-login username |
+| `HIGHR_PASSWORD` | Empty | Highr automatic-login password |
+| `HIGHR_PROFILE_DIR` | `.auth/highr-profile` | Highr browser profile |
+| `HIGHR_DOWNLOAD_DIR` | `downloads/highr/raw` | Highr validated downloads |
+| `HIGHR_FUNNEL_INBOX_DIR` | Empty | Highr-specific funnel inbox |
+
+A partner-specific funnel setting takes precedence over the shared
+`FUNNEL_INBOX_DIR`.
+
+## Scheduling
+
+Windows wrappers:
+
+```text
+run-daily.bat
+run-highr-daily.bat
+```
+
+Linux wrappers:
+
+```text
+run-daily.sh
+run-highr-daily.sh
+```
+
+Configure Windows Task Scheduler to run the appropriate `.bat` file under the
+same Windows account that owns the saved browser profiles. Prevent overlapping
+runs and enable retry after failure.
+
+## Logs and diagnostics
+
+Normal logs:
+
+```text
+logs\vdo-report-<run-id>.log
+logs\highr-report-<run-id>.log
+```
+
+Dashboard screenshots:
+
+```text
+logs\dashboard-loaded-<run-id>.png
+logs\dashboard-loaded-highr-<run-id>.png
+```
+
+Failure evidence:
+
+```text
+logs\failure-<run-id>.png
+logs\failure-<run-id>.zip
+logs\failure-<partner>-<run-id>.png
+logs\failure-<partner>-<run-id>.zip
+```
+
+The original VDO naming is preserved; other partners include their ID. Open a
+trace with:
+
+```powershell
+npx.cmd playwright show-trace logs\failure-<run-id>.zip
+```
+
+Logs record the partner, headless mode, launch configuration, URL, title,
+window dimensions, selector matches, scrolling, enabled state, click attempts,
+downloads, validation, and funnel handoff.
+
+## Validation
+
+- XLSX files must have a ZIP-based workbook signature.
+- Legacy XLS files must have the expected compound-document signature.
+- CSV and TSV files must be nonempty, must not be HTML error/login pages, and
+  must contain a valid multi-column header.
+
+This prevents login pages and HTML errors from entering the reporting funnel.
+
+## Common failures
+
+### VDO authentication expired
+
+Configure `VDO_USERNAME` and `VDO_PASSWORD` in `.env` for automatic recovery.
+If VDO requires MFA, run `npm.cmd run setup-auth`.
+
+Then rerun `npm.cmd run run:vdo`.
+
+### Highr authentication failed
+
+Verify `HIGHR_USERNAME` and `HIGHR_PASSWORD` in `.env`. Credentials are not
+written to logs.
+
+### A control changed
+
+Run with `HEADLESS=false`, inspect the partner-tagged failure screenshot and
+trace, and update only that partner module. Shared download and validation code
+should not need to change.
+
+### A report needs more time
+
+Increase the appropriate timeout in `.env`:
 
 ```text
 REPORT_TIMEOUT_MS=1200000
 DOWNLOAD_TIMEOUT_MS=1200000
 ```
-
-### The file fails validation
-
-The script validates the XLS/XLSX file signature so that an HTML error page
-cannot enter the reporting funnel. Check the failure screenshot and login
-status.
