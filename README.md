@@ -12,6 +12,7 @@ screenshots, traces, and optional funnel delivery.
 | Partner | Workflow | Command |
 | --- | --- | --- |
 | Datawrkzz | Month To Date analytics grouped by Sites | `npm.cmd run run:datawrkzz` |
+| Eskimi | This-month report for all countries and devices in Australia/Perth time | `npm.cmd run run:eskimi` |
 | Silverpush | Export the monetisation report table as CSV (Excel) | `npm.cmd run run:silverpush` |
 
 ## Requirements
@@ -46,6 +47,9 @@ HEADLESS=false
 DATAWRKZZ_USERNAME=you@example.com
 DATAWRKZZ_PASSWORD=your-password
 
+ESKIMI_USERNAME=you@example.com
+ESKIMI_PASSWORD=your-password
+
 SILVERPUSH_USERNAME=you@example.com
 SILVERPUSH_PASSWORD=your-password
 ```
@@ -66,6 +70,24 @@ Run Silverpush with:
 ```powershell
 npm.cmd run run:silverpush
 ```
+
+Run Eskimi with:
+
+```powershell
+npm.cmd run run:eskimi
+```
+
+## Eskimi workflow
+
+1. Opens Eskimi ETR and signs in from `.env` when required.
+2. Sets **Date** to **This month**.
+3. Sets **Timezone** to **Australia/Perth (UTC+08:00)**.
+4. Selects all **Countries**.
+5. Selects all **Device Types**.
+6. Clicks **Run** and waits for the report.
+7. Clicks the page-level **Export** button.
+8. Waits for the **Reporting Export** modal and clicks its **Export** button.
+9. Downloads and validates the result.
 
 ## Silverpush workflow
 
@@ -92,6 +114,7 @@ and partner-specific timeouts rather than fixed sleeps.
 | --- | --- |
 | `npm.cmd run run` | Run the partner selected by `PARTNER` |
 | `npm.cmd run run:datawrkzz` | Run Datawrkzz explicitly |
+| `npm.cmd run run:eskimi` | Run Eskimi explicitly |
 | `npm.cmd run run:silverpush` | Run Silverpush explicitly |
 | `npm.cmd run partners` | List discovered partner modules |
 | `npm.cmd run check` | Run JavaScript syntax validation |
@@ -115,6 +138,13 @@ project root.
 | `DATAWRKZZ_PASSWORD` | Not set | Datawrkzz login password |
 | `DATAWRKZZ_AUTH_TIMEOUT_MS` | `300000` | Time allowed for login and manual 2FA |
 | `DATAWRKZZ_DOWNLOAD_DIR` | `downloads/datawrkzz/raw` | Datawrkzz report output directory |
+| `ESKIMI_USERNAME` | Not set | Eskimi login username |
+| `ESKIMI_PASSWORD` | Not set | Eskimi login password |
+| `ESKIMI_STEP_TIMEOUT_MS` | `120000` | Timeout for Eskimi filters and actions |
+| `ESKIMI_AUTH_TIMEOUT_MS` | `120000` | Time allowed for Eskimi login |
+| `ESKIMI_REPORT_TIMEOUT_MS` | `300000` | Time allowed for the Eskimi report to finish |
+| `ESKIMI_DOWNLOAD_TIMEOUT_MS` | `600000` | Time allowed for the Eskimi export download |
+| `ESKIMI_DOWNLOAD_DIR` | `downloads/eskimi/raw` | Eskimi report output directory |
 | `SILVERPUSH_USERNAME` | Not set | Silverpush login username |
 | `SILVERPUSH_PASSWORD` | Not set | Silverpush login password |
 | `SILVERPUSH_STEP_TIMEOUT_MS` | `120000` | Timeout for slow Silverpush UI controls |
@@ -154,6 +184,7 @@ Reports are downloaded to:
 
 ```text
 downloads/datawrkzz/raw/
+downloads/eskimi/raw/
 downloads/silverpush/raw/
 ```
 
@@ -177,6 +208,7 @@ src/
 |-- partners/              Partner discovery and workflows
 |   |-- index.js
 |   |-- datawrkzz.js
+|   |-- eskimi.js
 |   `-- silverpush.js
 |-- browser-helpers.js     Resilient locator and click helpers
 |-- browser-session.js     Shared Chromium and viewport configuration

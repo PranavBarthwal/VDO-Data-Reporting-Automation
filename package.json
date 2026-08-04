@@ -7,9 +7,10 @@
   "scripts": {
     "run": "node src/run-report.js",
     "run:datawrkzz": "node src/run-report.js --partner=datawrkzz",
+    "run:eskimi": "node src/run-report.js --partner=eskimi",
     "run:silverpush": "node src/run-report.js --partner=silverpush",
     "partners": "node src/run-report.js --list-partners",
-    "check": "node --check src/config.js && node --check src/logger.js && node --check src/browser-session.js && node --check src/browser-helpers.js && node --check src/report-files.js && node --check src/partners/index.js && node --check src/partners/datawrkzz.js && node --check src/partners/silverpush.js && node --check src/run-report.js"
+    "check": "node --check src/config.js && node --check src/logger.js && node --check src/browser-session.js && node --check src/browser-helpers.js && node --check src/report-files.js && node --check src/partners/index.js && node --check src/partners/datawrkzz.js && node --check src/partners/eskimi.js && node --check src/partners/silverpush.js && node --check src/run-report.js"
   },
   "engines": {
     "node": ">=20"
