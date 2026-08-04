@@ -51,11 +51,14 @@ function resolveProjectPath(value, fallback) {
     : path.resolve(projectRoot, configured);
 }
 
+function partnerEnvKey(partnerId, suffix) {
+  return `${partnerId.replace(/[^a-z0-9]/gi, "_").toUpperCase()}_${suffix}`;
+}
+
 loadEnvFile();
 
 const config = {
   projectRoot,
-  dashboardUrl: process.env.DASHBOARD_URL || "https://dash.vdo.ai/",
   headless: asBoolean(process.env.HEADLESS, true),
   stepTimeoutMs: asPositiveInteger(
     process.env.STEP_TIMEOUT_MS,
@@ -72,10 +75,6 @@ const config = {
     600_000,
     "DOWNLOAD_TIMEOUT_MS",
   ),
-  profileDir: resolveProjectPath(
-    process.env.PROFILE_DIR,
-    ".auth/vdo-profile",
-  ),
   downloadDir: resolveProjectPath(
     process.env.DOWNLOAD_DIR,
     "downloads/raw",
@@ -86,4 +85,42 @@ const config = {
     : null,
 };
 
-module.exports = { config };
+function createPartnerRuntimeConfig(partner) {
+  const defaults = partner.defaults;
+  const partnerFunnelInbox =
+    process.env[partnerEnvKey(partner.id, "FUNNEL_INBOX_DIR")];
+
+  return {
+    ...config,
+    partnerId: partner.id,
+    partnerName: partner.displayName,
+    startUrl:
+      process.env[partnerEnvKey(partner.id, "START_URL")] ||
+      defaults.startUrl,
+    downloadDir: resolveProjectPath(
+      process.env[partnerEnvKey(partner.id, "DOWNLOAD_DIR")] ||
+        process.env.DOWNLOAD_DIR,
+      defaults.downloadDir,
+    ),
+    funnelInboxDir: partnerFunnelInbox
+      ? resolveProjectPath(partnerFunnelInbox)
+      : config.funnelInboxDir,
+    authTimeoutMs: asPositiveInteger(
+      process.env[partnerEnvKey(partner.id, "AUTH_TIMEOUT_MS")] ||
+        process.env.AUTH_TIMEOUT_MS,
+      300_000,
+      partnerEnvKey(partner.id, "AUTH_TIMEOUT_MS"),
+    ),
+    credentials: {
+      username:
+        process.env[partnerEnvKey(partner.id, "USERNAME")] || null,
+      password:
+        process.env[partnerEnvKey(partner.id, "PASSWORD")] || null,
+    },
+  };
+}
+
+module.exports = {
+  config,
+  createPartnerRuntimeConfig,
+};

@@ -1,13 +1,14 @@
 {
-  "name": "vdo-unified-report-automation",
+  "name": "partner-report-automation",
   "version": "1.0.0",
   "private": true,
-  "description": "Downloads the VDO.AI Unified Reporting Excel export with Playwright.",
+  "description": "Modular Playwright automation for partner dashboard report exports.",
   "main": "src/run-report.js",
   "scripts": {
-    "setup-auth": "node src/setup-auth.js",
     "run": "node src/run-report.js",
-    "check": "node --check src/config.js && node --check src/logger.js && node --check src/browser-session.js && node --check src/browser-helpers.js && node --check src/setup-auth.js && node --check src/run-report.js"
+    "run:datawrkzz": "node src/run-report.js --partner=datawrkzz",
+    "partners": "node src/run-report.js --list-partners",
+    "check": "node --check src/config.js && node --check src/logger.js && node --check src/browser-session.js && node --check src/browser-helpers.js && node --check src/report-files.js && node --check src/partners/index.js && node --check src/partners/datawrkzz.js && node --check src/run-report.js"
   },
   "engines": {
     "node": ">=20"

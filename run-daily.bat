@@ -1,5 +1,5 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-call npm run run
+call npm.cmd run run
 exit /b %ERRORLEVEL%
