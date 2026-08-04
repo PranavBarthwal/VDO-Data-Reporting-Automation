@@ -12,6 +12,7 @@ screenshots, traces, and optional funnel delivery.
 | Partner | Workflow | Command |
 | --- | --- | --- |
 | Datawrkzz | Month To Date analytics grouped by Sites | `npm.cmd run run:datawrkzz` |
+| Silverpush | Export the monetisation report table as CSV (Excel) | `npm.cmd run run:silverpush` |
 
 ## Requirements
 
@@ -36,7 +37,7 @@ Create a local `.env` file:
 Copy-Item .env.example .env
 ```
 
-Add your Datawrkzz credentials:
+Add credentials for the partners you intend to run:
 
 ```dotenv
 PARTNER=datawrkzz
@@ -44,6 +45,9 @@ HEADLESS=false
 
 DATAWRKZZ_USERNAME=you@example.com
 DATAWRKZZ_PASSWORD=your-password
+
+SILVERPUSH_USERNAME=you@example.com
+SILVERPUSH_PASSWORD=your-password
 ```
 
 The `.env` file is ignored by Git and must not be committed.
@@ -57,12 +61,38 @@ npm.cmd run run:datawrkzz
 Because Datawrkzz requires 2FA, use `HEADLESS=false`. Enter the verification
 code in the visible browser when prompted; the workflow resumes automatically.
 
+Run Silverpush with:
+
+```powershell
+npm.cmd run run:silverpush
+```
+
+## Silverpush workflow
+
+The Silverpush integration has been verified end to end against the embedded
+Looker Studio report. It performs the following steps:
+
+1. Opens the monetisation reports page.
+2. Checks whether the current browser context is authenticated.
+3. Signs in with `SILVERPUSH_USERNAME` and `SILVERPUSH_PASSWORD` when needed.
+4. Opens report page `2`.
+5. Waits for the embedded Looker Studio table.
+6. Hovers a table column header and opens its three-dot chart menu.
+7. Selects **Export chart...** and then **Export Data**.
+8. Selects **CSV (Excel)** and clicks **Export**.
+9. Downloads and validates the resulting CSV file.
+
+Silverpush controls may take one or two minutes to appear. The integration uses
+continuous lookups, iframe-aware selectors, repeated column-header hovering,
+and partner-specific timeouts rather than fixed sleeps.
+
 ## Commands
 
 | Command | Description |
 | --- | --- |
 | `npm.cmd run run` | Run the partner selected by `PARTNER` |
 | `npm.cmd run run:datawrkzz` | Run Datawrkzz explicitly |
+| `npm.cmd run run:silverpush` | Run Silverpush explicitly |
 | `npm.cmd run partners` | List discovered partner modules |
 | `npm.cmd run check` | Run JavaScript syntax validation |
 
@@ -81,11 +111,17 @@ project root.
 | `REPORT_TIMEOUT_MS` | `600000` | Timeout for report generation |
 | `DOWNLOAD_TIMEOUT_MS` | `600000` | Timeout for report downloads |
 | `LOG_DIR` | `logs` | Logs and diagnostic artifacts |
-| `DATAWRKZZ_USERNAME` | — | Datawrkzz login username |
-| `DATAWRKZZ_PASSWORD` | — | Datawrkzz login password |
+| `DATAWRKZZ_USERNAME` | Not set | Datawrkzz login username |
+| `DATAWRKZZ_PASSWORD` | Not set | Datawrkzz login password |
 | `DATAWRKZZ_AUTH_TIMEOUT_MS` | `300000` | Time allowed for login and manual 2FA |
 | `DATAWRKZZ_DOWNLOAD_DIR` | `downloads/datawrkzz/raw` | Datawrkzz report output directory |
-| `FUNNEL_INBOX_DIR` | — | Optional destination for validated reports |
+| `SILVERPUSH_USERNAME` | Not set | Silverpush login username |
+| `SILVERPUSH_PASSWORD` | Not set | Silverpush login password |
+| `SILVERPUSH_STEP_TIMEOUT_MS` | `120000` | Timeout for slow Silverpush UI controls |
+| `SILVERPUSH_AUTH_TIMEOUT_MS` | `120000` | Time allowed for Silverpush login |
+| `SILVERPUSH_DOWNLOAD_TIMEOUT_MS` | `600000` | Time allowed for the Silverpush CSV export |
+| `SILVERPUSH_DOWNLOAD_DIR` | `downloads/silverpush/raw` | Silverpush report output directory |
+| `FUNNEL_INBOX_DIR` | Not set | Optional destination for validated reports |
 
 ## Authentication
 
@@ -118,6 +154,7 @@ Reports are downloaded to:
 
 ```text
 downloads/datawrkzz/raw/
+downloads/silverpush/raw/
 ```
 
 The runner rejects empty downloads, HTML error pages, malformed CSV/TSV files,
@@ -137,15 +174,16 @@ directory atomically so downstream processes never read a partial file.
 
 ```text
 src/
-├── partners/              Partner discovery and workflows
-│   ├── index.js
-│   └── datawrkzz.js
-├── browser-helpers.js     Resilient locator and click helpers
-├── browser-session.js     Shared Chromium and viewport configuration
-├── config.js              .env loading and partner configuration
-├── logger.js              Structured run logging
-├── report-files.js        Download naming, validation and funnel handoff
-└── run-report.js          Shared automation runner
+|-- partners/              Partner discovery and workflows
+|   |-- index.js
+|   |-- datawrkzz.js
+|   `-- silverpush.js
+|-- browser-helpers.js     Resilient locator and click helpers
+|-- browser-session.js     Shared Chromium and viewport configuration
+|-- config.js              .env loading and partner configuration
+|-- logger.js              Structured run logging
+|-- report-files.js        Download naming, validation and funnel handoff
+`-- run-report.js          Shared automation runner
 ```
 
 ## Adding a partner
@@ -197,6 +235,12 @@ than element positions.
 
 Increase `DOWNLOAD_TIMEOUT_MS` in `.env` and confirm that the dashboard actually
 started generating the export.
+
+### Silverpush does not reveal the three-dot menu
+
+The chart menu appears only after hovering a Looker Studio table header. Keep
+the headed browser focused and allow the configured
+`SILVERPUSH_STEP_TIMEOUT_MS` to complete its repeated header lookups.
 
 ## Security
 

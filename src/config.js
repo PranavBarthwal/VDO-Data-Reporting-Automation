@@ -97,6 +97,21 @@ function createPartnerRuntimeConfig(partner) {
     startUrl:
       process.env[partnerEnvKey(partner.id, "START_URL")] ||
       defaults.startUrl,
+    stepTimeoutMs: asPositiveInteger(
+      process.env[partnerEnvKey(partner.id, "STEP_TIMEOUT_MS")],
+      defaults.stepTimeoutMs || config.stepTimeoutMs,
+      partnerEnvKey(partner.id, "STEP_TIMEOUT_MS"),
+    ),
+    reportTimeoutMs: asPositiveInteger(
+      process.env[partnerEnvKey(partner.id, "REPORT_TIMEOUT_MS")],
+      defaults.reportTimeoutMs || config.reportTimeoutMs,
+      partnerEnvKey(partner.id, "REPORT_TIMEOUT_MS"),
+    ),
+    downloadTimeoutMs: asPositiveInteger(
+      process.env[partnerEnvKey(partner.id, "DOWNLOAD_TIMEOUT_MS")],
+      defaults.downloadTimeoutMs || config.downloadTimeoutMs,
+      partnerEnvKey(partner.id, "DOWNLOAD_TIMEOUT_MS"),
+    ),
     downloadDir: resolveProjectPath(
       process.env[partnerEnvKey(partner.id, "DOWNLOAD_DIR")] ||
         process.env.DOWNLOAD_DIR,
@@ -108,7 +123,7 @@ function createPartnerRuntimeConfig(partner) {
     authTimeoutMs: asPositiveInteger(
       process.env[partnerEnvKey(partner.id, "AUTH_TIMEOUT_MS")] ||
         process.env.AUTH_TIMEOUT_MS,
-      300_000,
+      defaults.authTimeoutMs || 300_000,
       partnerEnvKey(partner.id, "AUTH_TIMEOUT_MS"),
     ),
     credentials: {
